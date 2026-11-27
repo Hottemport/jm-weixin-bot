@@ -47,7 +47,7 @@ else
   cat > "$OPT" <<YAML
 log: true
 client:
-  impl: api
+  impl: html
   retry_times: 10
 download:
   cache: true

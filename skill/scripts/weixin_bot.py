@@ -325,6 +325,24 @@ def _run_jmcomic(cmd: list[str], timeout: float, root: Path, jm_id: str, progres
         out.close()
 
 
+
+def api_fetch(jm_id: str, root: Path, timeout: float = 1500.0) -> bool:
+    """走加密 API 的兜底下载；网页域名被墙、jmcomic 解析不到图片时用它。"""
+    cmd = [sys.executable, str(SCRIPT_DIR / "jm_api_fetch.py"),
+           "--id", jm_id, "--root", str(root)]
+    code, output = run_cmd(cmd, timeout)
+    try:
+        data = json.loads(output.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        log("API 兜底没有输出（code=%s）: %s" % (code, output[-200:].replace("\n", " ")))
+        return False
+    if data.get("ok"):
+        log("API 兜底下成功: %s 张图" % data.get("images"))
+        return True
+    log("API 兜底失败: %s" % str(data)[:200])
+    return False
+
+
 def download_jm(jm_id: str, root: Path, timeout: float = 1800.0, progress=None) -> tuple[bool, str, Path | None]:
     pdf = find_pdf(root, jm_id)
     shared = share_pdf(jm_id)
@@ -354,13 +372,14 @@ def download_jm(jm_id: str, root: Path, timeout: float = 1800.0, progress=None) 
     if not option.is_file():
         return False, "缺少下载配置 %s" % option, None
 
-    jmcomic = shutil.which("jmcomic")
-    cmd = [jmcomic] if jmcomic else [sys.executable, "-m", "jmcomic"]
-    cmd += [jm_id, "--option=%s" % option]
-    code, output = _run_jmcomic(cmd, timeout, root, jm_id, progress)
-    if code != 0 and not find_pdf(root, jm_id).is_file():
-        # jmcomic 常以“部分失败”退出，但图片可能已经落地，合并阶段再判断
-        log("jmcomic 退出码 %s: %s" % (code, output[-300:].replace("\n", " ")))
+    if not api_fetch(jm_id, root):
+        jmcomic = shutil.which("jmcomic")
+        cmd = [jmcomic] if jmcomic else [sys.executable, "-m", "jmcomic"]
+        cmd += [jm_id, "--option=%s" % option]
+        code, output = _run_jmcomic(cmd, timeout, root, jm_id, progress)
+        if code != 0 and not find_pdf(root, jm_id).is_file():
+            # jmcomic 常以“部分失败”退出，但图片可能已经落地，合并阶段再判断
+            log("jmcomic 退出码 %s: %s" % (code, output[-300:].replace("\n", " ")))
 
     # jmcomic 遇到“本子不存在/不可见”时退出码仍然是 0，只会往下载日志里写异常，
     # 所以先看相册目录有没有落地，避免把「ID 错了」误报成「合并失败：目录不存在」
@@ -515,6 +534,19 @@ def run_one(account: dict, peer: str, ctx: str | None, state: dict, root: Path,
         reply(account, peer, ctx, text)
 
     ok, detail, pdf = download_jm(jm_id, root, progress=_progress)
+    if not ok:
+        try:
+            import gh_download  # 本地失败时走 GitHub Actions 接力
+            if gh_download.available():
+                reply(account, peer, ctx,
+                      "❌ 本地下载失败：%s\n☁️ 已改用云端（GitHub Actions）重试，"
+                      "通常 2-5 分钟，好了把文件路径发你。" % detail[:120])
+                share_root = resolve_share_dir() or root
+                pdf = gh_download.download_via_cloud(jm_id, share_root, progress=_progress)
+                ok, detail = True, "云端下载完成（%s）" % pdf.name
+        except Exception as err:  # noqa: BLE001 - 云端失败保留原始错误
+            log("云端接力失败 %s: %r" % (jm_id, err))
+            detail = "%s；云端也失败：%s" % (detail, str(err)[:100])
     state["busy"] = None
     state["lastJm"] = {"id": jm_id, "result": "ok" if ok else detail,
                        "at": time.strftime("%Y-%m-%d %H:%M:%S")}

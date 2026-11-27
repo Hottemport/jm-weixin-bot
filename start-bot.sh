@@ -18,6 +18,11 @@ PIDFILE=$WORK/bot.pid
 export PYTHONIOENCODING=utf-8
 # 容器里没装 tzdata（Asia/Shanghai 不生效），用 POSIX 偏移表示北京时间 UTC+8
 export TZ=${JM_TZ:-UTC-8}
+
+# 云端接力所需的 GitHub 凭据（存在就不覆盖）
+if [ -f "$HOME/.jm-weixin/gh.env" ]; then
+  set -a; . "$HOME/.jm-weixin/gh.env"; set +a
+fi
 # 下载完成后额外复制一份到共享目录；Android 上默认 /sdcard/Download/DSH-JM-Download
 if [ -z "${JM_SHARE_DIR:-}" ] && [ -d /sdcard/Download ]; then
   JM_SHARE_DIR=/sdcard/Download/DSH-JM-Download
@@ -53,7 +58,7 @@ ensure_config() {
     cat > "$JM_ROOT/option.yml" <<YAML
 log: true
 client:
-  impl: api
+  impl: html
   retry_times: 10
 download:
   cache: true
