@@ -83,8 +83,14 @@ def persist_account(account: dict) -> None:
 def acquire_lock(max_wait: float = 3.0):
     """单实例锁：文件锁随进程退出自动释放，避免自启和手动启动重复跑。"""
     try:
+        import fcntl
+    except ImportError:
+        fcntl = None
+    try:
         import msvcrt
     except ImportError:
+        msvcrt = None
+    if fcntl is None and msvcrt is None:
         return True
     lock_path = STATE_PATH.parent / "bot.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -92,7 +98,10 @@ def acquire_lock(max_wait: float = 3.0):
     deadline = time.time() + max_wait
     while True:
         try:
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
             handle.seek(0)
             handle.truncate()
             handle.write(str(os.getpid()))
