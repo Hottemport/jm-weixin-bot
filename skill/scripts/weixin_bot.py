@@ -471,11 +471,10 @@ def search_albums(root: Path, keyword: str, limit: int = SEARCH_LIMIT) -> list[t
          "--limit", str(limit)], 120)
     try:
         data = json.loads(output.strip().splitlines()[-1])
-        rows = [(str(aid), str(name)) for aid, name in data.get("results") or []]
-        if rows:
-            return rows
+        # API 有明确答复（哪怕 0 条）就不再退回网页搜索，否则只会报域名连不上
+        return [(str(aid), str(name)) for aid, name in data.get("results") or []]
     except (ValueError, IndexError):
-        log("API 搜索没有结果输出（code=%s）" % code)
+        log("API 搜索没有结果输出（code=%s），退回 jmcomic" % code)
 
     import jmcomic  # 延迟导入，启动快一点
 
