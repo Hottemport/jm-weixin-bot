@@ -166,6 +166,21 @@ def download_images(api: Api, chapter: dict, target: Path, scramble_id: int,
     return sum(1 for r in results if r)
 
 
+def search(keyword: str, page: int = 1, sort: str = "mr", limit: int = 5) -> list[tuple[str, str]]:
+    """按名字搜索，返回 [(id, 标题)]；只走 API 域名。"""
+    api = pick_api()
+    payload = api.get("/search", {"main_tag": 0, "search_query": keyword, "page": page, "o": sort})
+    if "content" in payload:
+        rows = [(str(item.get("id")), str(item.get("name") or "")) for item in payload["content"]]
+    elif payload.get("redirect_aid"):
+        aid = str(payload["redirect_aid"])
+        album = api.album(aid)
+        rows = [(aid, str(album.get("name") or ""))]
+    else:
+        rows = []
+    return rows[:limit]
+
+
 def fetch(album_id: str, root: Path, threads: int = 16) -> dict:
     api = pick_api()
     setting = api.setting()
@@ -188,11 +203,21 @@ def fetch(album_id: str, root: Path, threads: int = 16) -> dict:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="禁漫 API 兜底下载")
-    parser.add_argument("--id", required=True)
+    parser.add_argument("--id", help="本子 id")
     parser.add_argument("--root", default=str(Path.home() / "JM_Downloads"))
     parser.add_argument("--threads", type=int, default=16)
     parser.add_argument("--check", action="store_true", help="只检查 API 是否可用")
+    parser.add_argument("--search", help="按名字搜索")
+    parser.add_argument("--limit", type=int, default=5)
     args = parser.parse_args(argv)
+
+    if args.search:
+        rows = search(args.search, limit=args.limit)
+        print(json.dumps({"ok": bool(rows), "results": rows}, ensure_ascii=False))
+        return 0 if rows else 1
+
+    if not args.id:
+        parser.error("需要 --id 或 --search")
 
     if args.check:
         api = pick_api()

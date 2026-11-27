@@ -456,7 +456,18 @@ SEARCH_LIMIT = 5
 
 
 def search_albums(root: Path, keyword: str, limit: int = SEARCH_LIMIT) -> list[tuple[str, str]]:
-    """按关键词搜本子，返回 [(id, 标题), ...]。"""
+    """按关键词搜本子，返回 [(id, 标题), ...]；先走 API，失败再退回 jmcomic。"""
+    code, output = run_cmd(
+        [sys.executable, str(SCRIPT_DIR / "jm_api_fetch.py"), "--search", keyword,
+         "--limit", str(limit)], 120)
+    try:
+        data = json.loads(output.strip().splitlines()[-1])
+        rows = [(str(aid), str(name)) for aid, name in data.get("results") or []]
+        if rows:
+            return rows
+    except (ValueError, IndexError):
+        log("API 搜索没有结果输出（code=%s）" % code)
+
     import jmcomic  # 延迟导入，启动快一点
 
     option = jmcomic.create_option_by_file(str(root / "option.yml"))
