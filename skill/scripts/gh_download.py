@@ -25,7 +25,7 @@ import zipfile
 from pathlib import Path
 
 API = "https://api.github.com"
-WORKFLOW = "download_dispatch.yml"
+WORKFLOW = os.environ.get("GH_WORKFLOW") or "jm-cloud.yml"
 
 
 def _load_env_file() -> None:
@@ -89,13 +89,7 @@ def dispatch(jm_id: str) -> float:
     started = time.time()
     _req(url, "POST", {
         "ref": _ref(),
-        "inputs": {
-            "JM_ALBUM_IDS": str(jm_id),
-            "PDF_OPTION": "是 | 本子维度合并pdf",
-            "UPLOAD_NAME": "JM_%s" % jm_id,
-            "ZIP_NAME": "JM_%s.tar.gz" % jm_id,
-            "IMAGE_QUALITY": "88",
-        },
+        "inputs": {"album_id": str(jm_id)},
     })
     return started
 
