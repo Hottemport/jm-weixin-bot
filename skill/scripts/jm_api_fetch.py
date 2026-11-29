@@ -59,12 +59,12 @@ class Api:
 
     def get(self, path: str, params: dict, secret: str = APP_TOKEN_SECRET, raw: bool = False):
         last = None
-        for attempt in range(2):
+        for attempt in range(3):
             for domain in [self.domain] + [d for d in DOMAINS if d != self.domain]:
                 ts = int(time.time())
                 try:
                     resp = self.session.get(f"https://{domain}{path}", params=params,
-                                            headers=self._headers(ts, secret), timeout=20)
+                                            headers=self._headers(ts, secret), timeout=25)
                     if resp.status_code >= 500:
                         raise RuntimeError(f"HTTP {resp.status_code}")
                     resp.raise_for_status()
@@ -198,7 +198,8 @@ def fetch(album_id: str, root: Path, threads: int = 16) -> dict:
         sid = api.scramble_id(cid)
         got = download_images(api, detail, album_dir, sid, threads, img_host)
         total += got
-    return {"album": album.get("name"), "images": total, "dir": str(album_dir)}
+    on_disk = len([f for f in album_dir.glob("*.jpg") if f.stat().st_size > 1024]) if album_dir.is_dir() else 0
+    return {"album": album.get("name"), "images": max(total, on_disk), "dir": str(album_dir)}
 
 
 def main(argv=None) -> int:
@@ -216,14 +217,14 @@ def main(argv=None) -> int:
         print(json.dumps({"ok": bool(rows), "results": rows}, ensure_ascii=False))
         return 0 if rows else 1
 
-    if not args.id:
-        parser.error("需要 --id 或 --search")
-
     if args.check:
         api = pick_api()
         s = api.setting()
         print(json.dumps({"domain": api.domain, "img_host": s.get("img_host")}, ensure_ascii=False))
         return 0
+
+    if not args.id:
+        parser.error("需要 --id 或 --search")
 
     result = fetch(args.id, Path(args.root), args.threads)
     print(json.dumps({"ok": result["images"] > 0, **result}, ensure_ascii=False))

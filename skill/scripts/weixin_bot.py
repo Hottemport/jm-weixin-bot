@@ -560,7 +560,7 @@ def run_one(account: dict, peer: str, ctx: str | None, state: dict, root: Path,
                 reply(account, peer, ctx,
                       "❌ 本地下载失败：%s\n☁️ 已改用云端（GitHub Actions）重试，"
                       "通常 2-5 分钟，好了把文件路径发你。" % detail[:120])
-                share_root = resolve_share_dir() or root
+                share_root = Path(SHARE_DIR) if SHARE_DIR else root
                 pdf = gh_download.download_via_cloud(jm_id, share_root, progress=_progress)
                 ok, detail = True, "云端下载完成（%s）" % pdf.name
         except Exception as err:  # noqa: BLE001 - 云端失败保留原始错误
