@@ -118,7 +118,7 @@ def pick_api(ids: list[str] | None = None) -> Api:
 
 
 def download_images(api: Api, chapter: dict, target: Path, scramble_id: int,
-                    threads: int = 16, img_host: str | None = None) -> int:
+                    threads: int = 6, img_host: str | None = None) -> int:
     from PIL import Image  # 只用来读图，解密交给 jmcomic 的工具函数
     from jmcomic.jm_toolkit import JmImageTool
 
@@ -137,7 +137,7 @@ def download_images(api: Api, chapter: dict, target: Path, scramble_id: int,
             return True
         for attempt in range(3):
             try:
-                resp = api.session.get(url, timeout=30,
+                resp = api.session.get(url, timeout=20,
                                        headers={"user-agent": UA, "referer": f"https://{api.domain}/"})
                 if resp.status_code != 200 or not resp.content:
                     raise RuntimeError(f"HTTP {resp.status_code}")
@@ -151,18 +151,34 @@ def download_images(api: Api, chapter: dict, target: Path, scramble_id: int,
                 time.sleep(1 + attempt)
         return False
 
+    pending = list(names)
+    results = []
     with ThreadPoolExecutor(max_workers=threads) as pool:
-        results = list(pool.map(one, names))
-    if sum(1 for r in results if r) == 0:
-        # 图床域名会轮换，整批失败时换一个 img_host 再来一次
+        results = list(pool.map(one, pending))
+
+    missing = [n for n, ok in zip(pending, results) if not ok]
+    if missing:
+        candidates = []
         try:
-            fresh = api.setting().get("img_host") or ""
-            if fresh and fresh.rstrip("/") != host:
-                host = fresh.rstrip("/")
-                with ThreadPoolExecutor(max_workers=threads) as pool:
-                    results = list(pool.map(one, names))
+            fresh = (api.setting().get("img_host") or "").rstrip("/")
+            if fresh:
+                candidates.append(fresh)
         except Exception:
             pass
+        try:
+            from jmcomic import JmModuleConfig
+            candidates += ["https://" + d for d in JmModuleConfig.DOMAIN_IMAGE_LIST]
+        except Exception:
+            pass
+        for cand in candidates:
+            if not missing or cand == host:
+                continue
+            host = cand
+            with ThreadPoolExecutor(max_workers=threads) as pool:
+                retried = list(pool.map(one, missing))
+            missing = [n for n, ok in zip(missing, retried) if not ok]
+            results += retried
+
     return sum(1 for r in results if r)
 
 
@@ -206,7 +222,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="禁漫 API 兜底下载")
     parser.add_argument("--id", help="本子 id")
     parser.add_argument("--root", default=str(Path.home() / "JM_Downloads"))
-    parser.add_argument("--threads", type=int, default=16)
+    parser.add_argument("--threads", type=int, default=6)
     parser.add_argument("--check", action="store_true", help="只检查 API 是否可用")
     parser.add_argument("--search", help="按名字搜索")
     parser.add_argument("--limit", type=int, default=5)
