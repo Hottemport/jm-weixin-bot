@@ -371,6 +371,11 @@ def download_jm(jm_id: str, root: Path, timeout: float = 1800.0, progress=None) 
                 existing = shared
             except OSError as err:
                 log("挪到共享目录失败: %r" % (err,))
+        # 重复请求时把 mtime 刷新到当前，文件管理器按时间排序会把它顶到最前
+        try:
+            os.utime(existing, None)
+        except OSError as err:
+            log("刷新文件时间失败: %r" % (err,))
         return True, "之前下过（%.1f MB）" % (size / 1048576), existing
     if pdf.is_file():
         size = pdf.stat().st_size
