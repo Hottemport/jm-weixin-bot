@@ -182,7 +182,7 @@ def download_images(api: Api, chapter: dict, target: Path, scramble_id: int,
     return sum(1 for r in results if r)
 
 
-def search(keyword: str, page: int = 1, sort: str = "mr", limit: int = 5) -> list[tuple[str, str]]:
+def search(keyword: str, page: int = 1, sort: str = "tf", limit: int = 5) -> list[tuple[str, str]]:
     """按名字搜索，返回 [(id, 标题)]；只走 API 域名。"""
     api = pick_api()
     payload = api.get("/search", {"main_tag": 0, "search_query": keyword, "page": page, "o": sort})
