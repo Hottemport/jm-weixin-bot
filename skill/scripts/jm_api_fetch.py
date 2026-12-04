@@ -215,7 +215,8 @@ def fetch(album_id: str, root: Path, threads: int = 16) -> dict:
         got = download_images(api, detail, album_dir, sid, threads, img_host)
         total += got
     on_disk = len([f for f in album_dir.glob("*.jpg") if f.stat().st_size > 1024]) if album_dir.is_dir() else 0
-    return {"album": album.get("name"), "images": max(total, on_disk), "dir": str(album_dir)}
+    return {"album": album.get("name"), "author": album.get("author") or "",
+            "images": max(total, on_disk), "dir": str(album_dir)}
 
 
 def main(argv=None) -> int:
@@ -226,12 +227,20 @@ def main(argv=None) -> int:
     parser.add_argument("--check", action="store_true", help="只检查 API 是否可用")
     parser.add_argument("--search", help="按名字搜索")
     parser.add_argument("--limit", type=int, default=5)
+    parser.add_argument("--meta", help="只取元信息（标题/作者）")
     args = parser.parse_args(argv)
 
     if args.search:
         rows = search(args.search, limit=args.limit)
         print(json.dumps({"ok": bool(rows), "results": rows}, ensure_ascii=False))
         return 0 if rows else 1
+
+    if args.meta:
+        api = pick_api()
+        al = api.album(args.meta)
+        print(json.dumps({"ok": True, "id": str(al.get("id")), "name": al.get("name"),
+                          "author": al.get("author") or ""}, ensure_ascii=False))
+        return 0
 
     if args.check:
         api = pick_api()

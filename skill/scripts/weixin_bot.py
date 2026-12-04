@@ -352,6 +352,21 @@ def api_fetch(jm_id: str, root: Path, timeout: float = 1500.0) -> bool:
     return False
 
 
+
+def album_author(jm_id: str) -> str:
+    """取本子作者；失败返回空串，不影响下载。"""
+    code, output = run_cmd(
+        [sys.executable, str(SCRIPT_DIR / "jm_api_fetch.py"), "--meta", jm_id], 45)
+    try:
+        data = json.loads(output.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return ""
+    author = data.get("author")
+    if isinstance(author, list):
+        return "、".join(str(a) for a in author if a)
+    return str(author or "")
+
+
 def download_jm(jm_id: str, root: Path, timeout: float = 1800.0, progress=None) -> tuple[bool, str, Path | None]:
     pdf = find_pdf(root, jm_id)
     shared = share_pdf(jm_id)
@@ -361,6 +376,9 @@ def download_jm(jm_id: str, root: Path, timeout: float = 1800.0, progress=None) 
         if cand and cand.is_file() and cand.stat().st_size >= 1024:
             existing = cand
             break
+    author = album_author(jm_id)
+    suffix = (" · 作者：%s" % author) if author else ""
+
     if existing is not None:
         size = existing.stat().st_size
         # 只存在库目录里的旧文件，顺手挪到共享目录，避免存两份
@@ -376,7 +394,7 @@ def download_jm(jm_id: str, root: Path, timeout: float = 1800.0, progress=None) 
             os.utime(existing, None)
         except OSError as err:
             log("刷新文件时间失败: %r" % (err,))
-        return True, "之前下过（%.1f MB）" % (size / 1048576), existing
+        return True, "之前下过（%.1f MB）%s" % (size / 1048576, suffix), existing
     if pdf.is_file():
         size = pdf.stat().st_size
         log("已有 PDF 只有 %d 字节，判定损坏，重新合并" % size)
@@ -425,7 +443,8 @@ def download_jm(jm_id: str, root: Path, timeout: float = 1800.0, progress=None) 
             merged = dest
         except OSError as err:
             log("挪到共享目录失败，保留在库目录: %r" % (err,))
-    return True, "下载完成：%s 页，%.1f MB" % (data.get("pages", 0), int(data.get("bytes", 0)) / 1048576), merged
+    return True, "下载完成：%s 页，%.1f MB%s" % (
+        data.get("pages", 0), int(data.get("bytes", 0)) / 1048576, suffix), merged
 
 
 def clean_images(root: Path, jm_id: str) -> str:
