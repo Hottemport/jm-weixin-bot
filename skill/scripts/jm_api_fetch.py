@@ -203,6 +203,8 @@ def fetch(album_id: str, root: Path, threads: int = 16) -> dict:
     img_host = setting.get("img_host") or setting.get("img_host_2") or ""
     album = api.album(album_id)
     album_dir = root / album_id
+    if not album or not album.get("name"):
+        return {"album": "", "author": "", "images": 0, "dir": str(album_dir), "not_found": True}
     total = 0
     chapters = album.get("series") or [{"id": int(album_id)}]
     for chapter in chapters:
@@ -211,6 +213,9 @@ def fetch(album_id: str, root: Path, threads: int = 16) -> dict:
         if not (detail.get("images") or []):
             time.sleep(2)  # 接口偶发返回空列表，重取一次
             detail = api.chapter(cid)
+        detail.setdefault("id", cid)
+        if not (detail.get("images") or []):
+            continue
         sid = api.scramble_id(cid)
         got = download_images(api, detail, album_dir, sid, threads, img_host)
         total += got

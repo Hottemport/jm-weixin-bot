@@ -335,8 +335,8 @@ def _run_jmcomic(cmd: list[str], timeout: float, root: Path, jm_id: str, progres
 
 
 
-def api_fetch(jm_id: str, root: Path, timeout: float = 1500.0) -> bool:
-    """走加密 API 的兜底下载；网页域名被墙、jmcomic 解析不到图片时用它。"""
+def api_fetch(jm_id: str, root: Path, timeout: float = 1500.0) -> str:
+    """走加密 API 的兜底下载；返回 ok / not_found / fail。"""
     cmd = [sys.executable, str(SCRIPT_DIR / "jm_api_fetch.py"),
            "--id", jm_id, "--root", str(root)]
     code, output = run_cmd(cmd, timeout)
@@ -344,12 +344,15 @@ def api_fetch(jm_id: str, root: Path, timeout: float = 1500.0) -> bool:
         data = json.loads(output.strip().splitlines()[-1])
     except (ValueError, IndexError):
         log("API 兜底没有输出（code=%s）: %s" % (code, output[-200:].replace("\n", " ")))
-        return False
+        return "fail"
     if data.get("ok"):
         log("API 兜底下成功: %s 张图" % data.get("images"))
-        return True
+        return "ok"
+    if data.get("not_found"):
+        log("API 查不到 %s（album 为空）" % jm_id)
+        return "not_found"
     log("API 兜底失败: %s" % str(data)[:200])
-    return False
+    return "fail"
 
 
 
@@ -404,7 +407,10 @@ def download_jm(jm_id: str, root: Path, timeout: float = 1800.0, progress=None) 
     if not option.is_file():
         return False, "缺少下载配置 %s" % option, None
 
-    if not api_fetch(jm_id, root):
+    api_result = api_fetch(jm_id, root)
+    if api_result == "not_found":
+        return False, "JM %s 不存在或不可见（id 可能有误）" % jm_id, None
+    if api_result != "ok":
         jmcomic = shutil.which("jmcomic")
         cmd = [jmcomic] if jmcomic else [sys.executable, "-m", "jmcomic"]
         cmd += [jm_id, "--option=%s" % option]
@@ -577,7 +583,7 @@ def run_one(account: dict, peer: str, ctx: str | None, state: dict, root: Path,
         reply(account, peer, ctx, text)
 
     ok, detail, pdf = download_jm(jm_id, root, progress=_progress)
-    if not ok:
+    if not ok and "不存在或不可见" not in detail:
         try:
             import gh_download  # 本地失败时走 GitHub Actions 接力
             if gh_download.available():
