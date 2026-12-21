@@ -119,7 +119,6 @@ def pick_api(ids: list[str] | None = None) -> Api:
 
 def download_images(api: Api, chapter: dict, target: Path, scramble_id: int,
                     threads: int = 6, img_host: str | None = None) -> int:
-    from PIL import Image  # 只用来读图，解密交给 jmcomic 的工具函数
     from jmcomic.jm_toolkit import JmImageTool
 
     chapter_id = str(chapter["id"])
@@ -127,17 +126,17 @@ def download_images(api: Api, chapter: dict, target: Path, scramble_id: int,
     if not names:
         return 0
     target.mkdir(parents=True, exist_ok=True)
-    host = (img_host or "").rstrip("/")
     aid = str(chapter.get("id") or chapter_id)
+    state = {"host": (img_host or "").rstrip("/")}
 
     def one(name: str) -> bool:
-        url = f"{host}/media/photos/{chapter_id}/{name}"
         out = target / (Path(name).stem + ".jpg")
         if out.is_file() and out.stat().st_size > 1024:
             return True
-        for attempt in range(3):
+        url = f"{state['host']}/media/photos/{chapter_id}/{name}"
+        for attempt in range(2):
             try:
-                resp = api.session.get(url, timeout=20,
+                resp = api.session.get(url, timeout=12,
                                        headers={"user-agent": UA, "referer": f"https://{api.domain}/"})
                 if resp.status_code != 200 or not resp.content:
                     raise RuntimeError(f"HTTP {resp.status_code}")
@@ -146,38 +145,44 @@ def download_images(api: Api, chapter: dict, target: Path, scramble_id: int,
                 JmImageTool.decode_and_save(num, img, str(out))
                 return True
             except Exception:
-                if attempt == 2:
+                if attempt == 1:
                     return False
-                time.sleep(1 + attempt)
+                time.sleep(1)
         return False
 
-    pending = list(names)
-    results = []
-    with ThreadPoolExecutor(max_workers=threads) as pool:
-        results = list(pool.map(one, pending))
+    def run_pass(items):
+        with ThreadPoolExecutor(max_workers=threads) as pool:
+            return list(pool.map(one, items))
 
-    missing = [n for n, ok in zip(pending, results) if not ok]
-    if missing:
-        candidates = []
+    results = run_pass(names)
+    missing = [n for n, ok in zip(names, results) if not ok]
+
+    # 失败图片换图床重试：最多 4 轮、总时长 180 秒，避免卡在死域名上
+    deadline = time.time() + 180
+    candidates: list[str] = []
+    for _ in range(4):
+        if not missing or time.time() >= deadline:
+            break
         try:
             fresh = (api.setting().get("img_host") or "").rstrip("/")
-            if fresh:
-                candidates.append(fresh)
+            if fresh and fresh != state["host"]:
+                candidates.insert(0, fresh)
         except Exception:
             pass
         try:
             from jmcomic import JmModuleConfig
-            candidates += ["https://" + d for d in JmModuleConfig.DOMAIN_IMAGE_LIST]
+            for d in JmModuleConfig.DOMAIN_IMAGE_LIST:
+                cand = "https://" + d
+                if cand != state["host"] and cand not in candidates:
+                    candidates.append(cand)
         except Exception:
             pass
-        for cand in candidates:
-            if not missing or cand == host:
-                continue
-            host = cand
-            with ThreadPoolExecutor(max_workers=threads) as pool:
-                retried = list(pool.map(one, missing))
-            missing = [n for n, ok in zip(missing, retried) if not ok]
-            results += retried
+        if not candidates:
+            break
+        state["host"] = candidates.pop(0)
+        retried = run_pass(missing)
+        missing = [n for n, ok in zip(missing, retried) if not ok]
+        results += retried
 
     return sum(1 for r in results if r)
 

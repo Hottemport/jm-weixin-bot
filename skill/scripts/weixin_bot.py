@@ -335,11 +335,11 @@ def _run_jmcomic(cmd: list[str], timeout: float, root: Path, jm_id: str, progres
 
 
 
-def api_fetch(jm_id: str, root: Path, timeout: float = 1500.0) -> str:
-    """走加密 API 的兜底下载；返回 ok / not_found / fail。"""
+def api_fetch(jm_id: str, root: Path, timeout: float = 1500.0, progress=None) -> str:
+    """走加密 API 的兜底下载；返回 ok / not_found / fail。长任务会每 3 分钟报页数。"""
     cmd = [sys.executable, str(SCRIPT_DIR / "jm_api_fetch.py"),
            "--id", jm_id, "--root", str(root)]
-    code, output = run_cmd(cmd, timeout)
+    code, output = _run_jmcomic(cmd, timeout, root, jm_id, progress)
     try:
         data = json.loads(output.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -407,7 +407,7 @@ def download_jm(jm_id: str, root: Path, timeout: float = 1800.0, progress=None) 
     if not option.is_file():
         return False, "缺少下载配置 %s" % option, None
 
-    api_result = api_fetch(jm_id, root)
+    api_result = api_fetch(jm_id, root, progress=progress)
     if api_result == "not_found":
         return False, "JM %s 不存在或不可见（id 可能有误）" % jm_id, None
     if api_result != "ok":
